@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#eef4ff"/>
+  <rect x="36" y="36" width="568" height="288" rx="18" fill="#fff" stroke="#2f6fed" stroke-width="6"/>
+  <path d="M36 94h568" stroke="#ed5a3a" stroke-width="8"/>
+  <text x="72" y="174" font-family="system-ui, sans-serif" font-size="34" font-weight="700" fill="#172033">Web Feedback</text>
+  <text x="72" y="224" font-family="system-ui, sans-serif" font-size="22" fill="#5d687b">GitHub attachment test image</text>
+</svg>
