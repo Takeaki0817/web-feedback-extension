@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Web Feedback Extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "120",
   "description": "現在のページからスクリーンショット付きGitHub Issueを作成します。",
   "action": {
