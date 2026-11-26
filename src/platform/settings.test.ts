@@ -3,7 +3,6 @@ import {
   formatRepositoryTarget,
   getSettings,
   parseStoredSettings,
-  resolveRepositoryForOrigin,
   resolveRepositoryForUrl,
   restrictStorageToTrustedContexts,
   setSettings,
@@ -82,15 +81,31 @@ describe("settings storage", () => {
     });
   });
 
-  it("rejects non-canonical origins and malformed repositories", async () => {
+  it("stores origin+path routes and keeps them after reload", async () => {
     const { area } = createStorage();
-    const invalidOrigin = createSettings();
-    invalidOrigin.repositoryByOrigin["https://app.example.com/path"] = {
+    const settings = createSettings();
+    settings.repositoryByOrigin["https://app.example.com/docs"] = {
+      owner: "octo-org",
+      repo: "docs",
+    };
+
+    await setSettings(settings, area);
+
+    expect((await getSettings(area)).repositoryByOrigin).toEqual({
+      "https://app.example.com": { owner: "octo-org", repo: "feedback" },
+      "https://app.example.com/docs": { owner: "octo-org", repo: "docs" },
+    });
+  });
+
+  it("rejects non-canonical routes and malformed repositories", async () => {
+    const { area } = createStorage();
+    const invalidRoute = createSettings();
+    invalidRoute.repositoryByOrigin["https://app.example.com/path?q=1"] = {
       owner: "octo-org",
       repo: "feedback",
     };
 
-    await expect(setSettings(invalidOrigin, area)).rejects.toThrow("Invalid repository origin");
+    await expect(setSettings(invalidRoute, area)).rejects.toThrow("Invalid repository route");
 
     const invalidRepository = createSettings();
     const repository = invalidRepository.repositoryByOrigin["https://app.example.com"];
@@ -121,13 +136,15 @@ describe("settings schema", () => {
       parseStoredSettings({
         repositoryByOrigin: {
           "https://valid.example": { owner: "owner", repo: "repo" },
-          "https://invalid.example/path": { owner: "ignored", repo: "ignored" },
+          "https://valid.example/docs": { owner: "owner", repo: "docs" },
+          "https://invalid.example/path/": { owner: "ignored", repo: "ignored" },
         },
         labelMapping: { Bug: " defect " },
       }),
     ).toEqual({
       repositoryByOrigin: {
         "https://valid.example": { owner: "owner", repo: "repo" },
+        "https://valid.example/docs": { owner: "owner", repo: "docs" },
       },
       labelMapping: {
         Bug: "defect",
@@ -151,14 +168,14 @@ describe("settings schema", () => {
     });
   });
 
-  it("uses exact origins without subdomain or path-prefix matching", () => {
+  it("uses exact origins without subdomain matching", () => {
     const settings = createSettings();
 
-    expect(resolveRepositoryForOrigin(settings, "https://app.example.com")).toEqual({
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com")).toEqual({
       owner: "octo-org",
       repo: "feedback",
     });
-    expect(resolveRepositoryForOrigin(settings, "https://sub.app.example.com")).toBeNull();
+    expect(resolveRepositoryForUrl(settings, "https://sub.app.example.com")).toBeNull();
     expect(resolveRepositoryForUrl(settings, "https://app.example.com/path?q=1")).toEqual({
       owner: "octo-org",
       repo: "feedback",
@@ -167,6 +184,44 @@ describe("settings schema", () => {
     expect(formatRepositoryTarget({ owner: "octo-org", repo: "feedback" })).toBe(
       "octo-org/feedback",
     );
+  });
+
+  it("prefers the longest path route and falls back to the origin route", () => {
+    const settings = createSettings();
+    settings.repositoryByOrigin["https://app.example.com/docs"] = {
+      owner: "octo-org",
+      repo: "docs",
+    };
+    settings.repositoryByOrigin["https://app.example.com/docs/lessons"] = {
+      owner: "octo-org",
+      repo: "lessons",
+    };
+
+    expect(
+      resolveRepositoryForUrl(settings, "https://app.example.com/docs/lessons/web-app/HTML-CSS_01"),
+    ).toEqual({ owner: "octo-org", repo: "lessons" });
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com/docs/intro")).toEqual({
+      owner: "octo-org",
+      repo: "docs",
+    });
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com/docs")).toEqual({
+      owner: "octo-org",
+      repo: "docs",
+    });
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com/docsx")).toEqual({
+      owner: "octo-org",
+      repo: "feedback",
+    });
+  });
+
+  it("returns null when only path routes exist and none match", () => {
+    const settings = createSettings();
+    settings.repositoryByOrigin = {
+      "https://app.example.com/docs": { owner: "octo-org", repo: "docs" },
+    };
+
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com/blog")).toBeNull();
+    expect(resolveRepositoryForUrl(settings, "https://app.example.com/")).toBeNull();
   });
 });
 

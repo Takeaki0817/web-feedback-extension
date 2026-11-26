@@ -531,6 +531,20 @@ describe("feedback content controller", () => {
     expect(harness.messages.map((message) => message.type)).toContain("SUBMIT_REPORT");
     expect(harness.messages.map((message) => message.type)).toContain("RETRY_REPORT");
     expect(harness.shadow.querySelector<HTMLAnchorElement>(".result a")?.href).toBe(issueUrl);
+
+    // 再試行で作成できた後は、入力欄が空かつ入力可能になり、次の報告を始められる。
+    const notes = harness.shadow.querySelector<HTMLTextAreaElement>("#feedback-notes")!;
+    const title = harness.shadow.querySelector<HTMLInputElement>("#feedback-title")!;
+    expect(description.value).toBe("");
+    expect(description.disabled).toBe(false);
+    expect(notes.disabled).toBe(false);
+    expect(title.disabled).toBe(false);
+    expect(harness.shadow.querySelector<HTMLButtonElement>(".submit-button")!.disabled).toBe(
+      false,
+    );
+    expect(harness.shadow.querySelector<HTMLElement>(".status")!.textContent).not.toContain(
+      "作成済み",
+    );
   });
 
   it("adds up to three captures, disables the add affordance at the cap, and removes one", async () => {
@@ -612,6 +626,130 @@ describe("feedback content controller", () => {
 
     // 削除した 1 枚の URL だけが revoke される。
     expect(revoked).toEqual(["blob:preview-1"]);
+  });
+
+  it("clears the form after a successful submit and starts a new report in the same panel", async () => {
+    const issueUrl = "https://github.com/octo-org/feedback/issues/42";
+    let uuid = 0;
+    const harness = await createHarness(
+      (message) => {
+        if (message.type === "SUBMIT_REPORT") {
+          return { ok: true, issueUrl, warnings: [] };
+        }
+        return standardResponse(message);
+      },
+      { randomUUID: () => `operation-${++uuid}` },
+    );
+    await waitFor(
+      () => harness.shadow.querySelector<HTMLElement>(".repository-value")!.textContent ===
+        "octo-org/feedback",
+    );
+
+    const submitOnce = async (text: string, count: number) => {
+      harness.selectArea();
+      await waitFor(
+        () => harness.shadow.querySelector<HTMLImageElement>(".preview") !== null,
+      );
+      const description = harness.shadow.querySelector<HTMLTextAreaElement>(
+        "#feedback-description",
+      )!;
+      description.value = text;
+      description.dispatchEvent(new Event("input", { bubbles: true }));
+      harness.shadow.querySelector<HTMLTextAreaElement>("#feedback-notes")!.value = "補足";
+      harness.shadow
+        .querySelector<HTMLFormElement>(".report-form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await waitFor(
+        () =>
+          harness.messages.filter((message) => message.type === "SUBMIT_REPORT").length ===
+            count && !harness.shadow.querySelector<HTMLElement>(".result")!.hidden,
+      );
+    };
+
+    harness.shadow.querySelectorAll<HTMLInputElement>('input[name="kind"]')[2]!.checked = true;
+    await submitOnce("一件目の指摘", 1);
+
+    const shadow = harness.shadow;
+    expect(shadow.querySelector<HTMLTextAreaElement>("#feedback-description")!.value).toBe("");
+    expect(shadow.querySelector<HTMLTextAreaElement>("#feedback-notes")!.value).toBe("");
+    expect(shadow.querySelector<HTMLInputElement>("#feedback-title")!.value).not.toBe("");
+    expect(shadow.querySelector<HTMLInputElement>('input[name="kind"]:checked')?.value).toBe("Bug");
+    expect(shadow.querySelector<HTMLElement>(".preview-list")!.hidden).toBe(true);
+    expect(shadow.querySelector<HTMLElement>(".capture-placeholder")!.hidden).toBe(false);
+    expect(shadow.querySelector<HTMLElement>(".repository-value")!.textContent).toBe(
+      "octo-org/feedback",
+    );
+    const submitButton = shadow.querySelector<HTMLButtonElement>(".submit-button")!;
+    expect(submitButton.hidden).toBe(false);
+    expect(submitButton.disabled).toBe(false);
+    expect(shadow.querySelector<HTMLAnchorElement>(".result a")?.href).toBe(issueUrl);
+    expect(shadow.querySelector<HTMLButtonElement>(".capture-start-button")!.disabled).toBe(false);
+
+    await submitOnce("二件目の指摘", 2);
+
+    const submits = harness.messages.filter((message) => message.type === "SUBMIT_REPORT");
+    expect(submits.map((message) => message.operationId)).toEqual([
+      "operation-1",
+      "operation-2",
+    ]);
+    expect((submits[1]!.form as { description: string }).description).toBe("二件目の指摘");
+  });
+
+  it("stops and shows the new repository when the page path changed before submit", async () => {
+    const originalPath = window.location.pathname;
+    const harness = await createHarness((message) => {
+      if (message.type === "SUBMIT_REPORT") {
+        return { ok: true, issueUrl: "https://github.com/octo-org/docs/issues/1", warnings: [] };
+      }
+      if (message.type === "GET_PAGE_SETTINGS") {
+        const isDocs = new URL(String(message.url)).pathname.startsWith("/docs");
+        return {
+          ...(standardResponse(message) as object),
+          repository: isDocs ? "octo-org/docs" : "octo-org/feedback",
+        };
+      }
+      return standardResponse(message);
+    });
+    try {
+      await waitFor(
+        () => harness.shadow.querySelector<HTMLElement>(".repository-value")!.textContent ===
+          "octo-org/feedback",
+      );
+      harness.selectArea();
+      await waitFor(
+        () => harness.shadow.querySelector<HTMLImageElement>(".preview") !== null,
+      );
+      window.history.pushState({}, "", "/docs/lessons/a");
+      const description = harness.shadow.querySelector<HTMLTextAreaElement>(
+        "#feedback-description",
+      )!;
+      description.value = "移動後の指摘";
+      description.dispatchEvent(new Event("input", { bubbles: true }));
+      const form = harness.shadow.querySelector<HTMLFormElement>(".report-form")!;
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+      // 送信先が変わったので、最初の押下では送らずに新しい送信先を見せる。
+      await waitFor(
+        () => harness.shadow.querySelector<HTMLElement>(".repository-value")!.textContent ===
+          "octo-org/docs" &&
+          !harness.shadow.querySelector<HTMLElement>(".error-banner")!.hidden,
+      );
+      expect(harness.messages.some((message) => message.type === "SUBMIT_REPORT")).toBe(false);
+      expect(harness.shadow.querySelector<HTMLElement>(".error-banner")!.textContent).toContain(
+        "octo-org/docs",
+      );
+      expect(description.value).toBe("移動後の指摘");
+
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await waitFor(
+        () => harness.messages.some((message) => message.type === "SUBMIT_REPORT"),
+      );
+
+      const submit = harness.messages.find((message) => message.type === "SUBMIT_REPORT")!;
+      expect((submit.form as { repository: string }).repository).toBe("octo-org/docs");
+    } finally {
+      window.history.pushState({}, "", originalPath);
+    }
   });
 
   it("submits every captured screenshot in order", async () => {

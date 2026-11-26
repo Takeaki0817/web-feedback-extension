@@ -32,6 +32,16 @@ function hasSupportedPageIdentity(value: Record<string, unknown>): boolean {
   }
 }
 
+function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function isIssueKind(value: unknown): value is IssueKind {
   return typeof value === "string" && ISSUE_KINDS.includes(value as IssueKind);
 }
@@ -137,7 +147,7 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
         /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value.operationId)
       );
     case "GET_PAGE_SETTINGS":
-      return typeof value.origin === "string";
+      return isHttpUrl(value.url);
     case "OPEN_OPTIONS":
     case "GITHUB_AUTH_START":
     case "GITHUB_AUTH_STATUS":

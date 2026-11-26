@@ -107,7 +107,7 @@ export type DiscardReportRequest = {
 
 export type GetPageSettingsRequest = {
   type: "GET_PAGE_SETTINGS";
-  origin: string;
+  url: string;
 };
 
 export type OpenOptionsRequest = {

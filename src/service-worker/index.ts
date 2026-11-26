@@ -11,7 +11,7 @@ import {
 import {
   formatRepositoryTarget,
   getSettings,
-  resolveRepositoryForOrigin,
+  resolveRepositoryForUrl,
   restrictStorageToTrustedContexts,
 } from "../platform/settings";
 import { clearGitHubToken, getGitHubToken, setGitHubToken } from "../platform/token";
@@ -104,11 +104,11 @@ async function createInitialOperation(
   assertTotalScreenshotSize(dataUrls);
   const source = requireSourceMetadata(sender, request.page.origin);
   const settings = await getSettings();
-  const configuredTarget = resolveRepositoryForOrigin(settings, request.page.origin);
+  const configuredTarget = resolveRepositoryForUrl(settings, request.page.url);
   if (!configuredTarget) {
     throw new ExtensionError(
       "REPOSITORY_NOT_CONFIGURED",
-      "このドメインの送信先リポジトリが未設定です。",
+      "このページの送信先リポジトリが未設定です。",
     );
   }
   const form = normalizeReportForm(request.form, configuredTarget);
@@ -238,10 +238,10 @@ async function handleDiscard(
   return { ok: true };
 }
 
-async function handlePageSettings(origin: string, sender: chrome.runtime.MessageSender): Promise<PageSettingsResponse> {
-  requireSourceMetadata(sender, origin);
+async function handlePageSettings(url: string, sender: chrome.runtime.MessageSender): Promise<PageSettingsResponse> {
+  requireSourceMetadata(sender, new URL(url).origin);
   const settings = await getSettings();
-  const target = resolveRepositoryForOrigin(settings, origin);
+  const target = resolveRepositoryForUrl(settings, url);
   return {
     ok: true,
     repository: target ? formatRepositoryTarget(target) : null,
@@ -328,7 +328,7 @@ const MESSAGE_HANDLERS: ExtensionRequestHandlers = {
   SUBMIT_REPORT: handleSubmit,
   RETRY_REPORT: handleRetry,
   DISCARD_REPORT: (request, sender) => handleDiscard(request.operationId, sender),
-  GET_PAGE_SETTINGS: (request, sender) => handlePageSettings(request.origin, sender),
+  GET_PAGE_SETTINGS: (request, sender) => handlePageSettings(request.url, sender),
   OPEN_OPTIONS: async () => {
     await chrome.runtime.openOptionsPage();
     return { ok: true };

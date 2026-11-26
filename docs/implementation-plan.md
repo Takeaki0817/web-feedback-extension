@@ -34,7 +34,7 @@ Chrome Web Storeへの実際の申請、Edge・Firefox・Safari対応、モバ�
 
 ### 設定
 
-- ドメインとリポジトリの対応はURLの`origin`完全一致で解決する。
+- ページとリポジトリの対応は「origin（完全一致）＋任意のパスの前置き（セグメント境界で前方一致）」で解決し、複数当てはまる時はパスが最も長い設定を使う。originだけの設定は、より具体的なパスの設定が無い時の受け皿になる。
 - リポジトリは`owner/name`形式とする。
 - 指摘種類は画面上で「不具合・動かない」「見た目・操作」「文章・情報」「改善アイデア」として表示し、内部キーは`Bug`、`UI`、`Content`、`Improvement`の4種類に固定する。既存GitHubラベルへの対応は既定値（`bug`、`ui`、`content`、`enhancement`）から変更可能にする。
 - 設定は`chrome.storage.local`へ保存し、Content Scriptから直接読み書きしない。

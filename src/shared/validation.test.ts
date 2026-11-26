@@ -195,7 +195,7 @@ describe("contract validation", () => {
     const messages = [
       { type: "RETRY_REPORT", operationId: "operation-1", form },
       { type: "DISCARD_REPORT", operationId: "operation-1" },
-      { type: "GET_PAGE_SETTINGS", origin: "https://app.example.com" },
+      { type: "GET_PAGE_SETTINGS", url: "https://app.example.com/docs/a" },
       { type: "OPEN_OPTIONS" },
       { type: "GITHUB_AUTH_START" },
       { type: "GITHUB_AUTH_STATUS" },

@@ -77,7 +77,7 @@ pnpm run package    # build後にweb-feedback-extension.zipを生成
 2. Chromeで`chrome://extensions`を開く。
 3. 「デベロッパー モード」を有効にする。
 4. 「パッケージ化されていない拡張機能を読み込む」から、このリポジトリの`dist/`を選ぶ。
-5. 拡張機能の「詳細」から「拡張機能のオプション」を開き、GitHub接続、ページorigin、送信先リポジトリ、任意のラベル対応を保存する。
+5. 拡張機能の「詳細」から「拡張機能のオプション」を開き、GitHub接続、ページのURL（originまたは `https://example.com/docs` のようなパスまで）、送信先リポジトリ、任意のラベル対応を保存する。パスを入れるとその配下だけに使い、複数当てはまる時はパスが最も長い設定を使う。
 6. HTTP/HTTPSページを表示し、ツールバーの拡張機能アイコンを押して指摘モードを開始する。クリックで要素、ドラッグで自由範囲を選び、`Escape`で終了する。
 
 初回検証はGitHubにログイン済みの通常プロファイルと、Issuesが有効な非本番リポジトリだけを使用してください。詳細な手順と期待結果は[`docs/testing.md`](docs/testing.md)、実施記録は[`docs/manual-test-results.md`](docs/manual-test-results.md)を参照してください。

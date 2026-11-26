@@ -3,6 +3,7 @@ import {
   GITHUB_OWNER_PATTERN,
   GITHUB_REPOSITORY_PATTERN,
 } from "../shared/github-repository";
+import { isCanonicalRoute, routeMatchLength } from "../shared/url-normalization";
 
 export const SETTINGS_STORAGE_KEY = "settings";
 
@@ -14,6 +15,8 @@ export type RepositoryTarget = {
 export type LabelMapping = Record<IssueKind, string>;
 
 export type ExtensionSettings = {
+  // キーは送信先ルート（origin、または origin + パスの前置き。例:
+  // https://portal.example.com/docs）。保存済みデータとの互換のため項目名は据え置く。
   repositoryByOrigin: Record<string, RepositoryTarget>;
   labelMapping: LabelMapping;
 };
@@ -63,8 +66,8 @@ export function validateSettings(settings: ExtensionSettings): ExtensionSettings
   const repositoryByOrigin: Record<string, RepositoryTarget> = {};
 
   for (const [origin, target] of Object.entries(settings.repositoryByOrigin)) {
-    if (!isCanonicalHttpOrigin(origin)) {
-      throw new TypeError(`Invalid repository origin: ${origin}`);
+    if (!isCanonicalRoute(origin)) {
+      throw new TypeError(`Invalid repository route: ${origin}`);
     }
 
     const normalizedTarget = normalizeRepositoryTarget(target);
@@ -102,26 +105,29 @@ export async function setSettings(
   await storage.set({ [SETTINGS_STORAGE_KEY]: validated });
 }
 
-export function resolveRepositoryForOrigin(
-  settings: ExtensionSettings,
-  origin: string,
-): RepositoryTarget | null {
-  if (!Object.hasOwn(settings.repositoryByOrigin, origin)) {
-    return null;
-  }
-
-  return settings.repositoryByOrigin[origin] ?? null;
-}
-
+/**
+ * ページURLに当てはまる送信先のうち、パスが最も長く一致するものを返す。
+ * origin だけのルートは、より具体的なパスのルートが無い時の受け皿になる。
+ */
 export function resolveRepositoryForUrl(
   settings: ExtensionSettings,
   url: string,
 ): RepositoryTarget | null {
+  let pageUrl: URL;
   try {
-    return resolveRepositoryForOrigin(settings, new URL(url).origin);
+    pageUrl = new URL(url);
   } catch {
     return null;
   }
+
+  let best: { length: number; target: RepositoryTarget } | null = null;
+  for (const [route, target] of Object.entries(settings.repositoryByOrigin)) {
+    const length = routeMatchLength(route, pageUrl);
+    if (length >= 0 && (best === null || length > best.length)) {
+      best = { length, target };
+    }
+  }
+  return best?.target ?? null;
 }
 
 export function formatRepositoryTarget(target: RepositoryTarget): string {
@@ -153,7 +159,7 @@ function parseRepositoryMappings(value: unknown): Record<string, RepositoryTarge
   const mappings: Record<string, RepositoryTarget> = {};
   for (const [origin, target] of Object.entries(value)) {
     const parsedTarget = normalizeRepositoryTarget(target);
-    if (isCanonicalHttpOrigin(origin) && parsedTarget) {
+    if (isCanonicalRoute(origin) && parsedTarget) {
       mappings[origin] = parsedTarget;
     }
   }
@@ -215,18 +221,6 @@ function parseLabelMapping(value: unknown): LabelMapping {
   if (allKeysPresent && !hasNonEmptyLabel) return { ...DEFAULT_LABEL_MAPPING };
 
   return mapping;
-}
-
-function isCanonicalHttpOrigin(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      url.origin === value
-    );
-  } catch {
-    return false;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -15,7 +15,7 @@ Web Feedback Extensionは、ユーザーが表示中のWebページから、選�
 - 選択範囲のスクリーンショット
 - ユーザーが入力した指摘種類、指摘内容、補足、Issueタイトル
 - 表示中ページのURL、ページ名、viewport、ブラウザ情報
-- ユーザーが設定したページorigin、GitHubリポジトリ、ラベル対応
+- ユーザーが設定したページのURL（originと任意のパス）、GitHubリポジトリ、ラベル対応
 - GitHub OAuth access tokenと、接続確認で取得するGitHub login名
 - 送信失敗時のoperation ID、処理段階、作成済みIssue URL、添付URL、一時タブID
 
@@ -35,7 +35,7 @@ GitHubへ送信されたデータは、対象リポジトリの設定とGitHub�
 
 ## 4. 端末内の保存と保持期間
 
-- originとリポジトリの対応、ラベル対応は`chrome.storage.local`へ保存し、ユーザーが変更または拡張機能を削除するまで保持します。
+- ページのURL（originと任意のパス）とリポジトリの対応、ラベル対応は`chrome.storage.local`へ保存し、ユーザーが変更または拡張機能を削除するまで保持します。
 - GitHub access tokenは信頼された拡張機能コンテキストに限定した`chrome.storage.local`へ保存し、ユーザーのログアウト操作または拡張機能削除で削除します。拡張機能更新やChrome終了では削除しません。
 - スクリーンショットは通常メモリ内だけで扱います。送信開始後はService Worker停止から復旧するため、拡張機能オリジンのIndexedDBへ一時保存します。
 - 再試行データはIssue本文の更新成功後に直ちに削除し、未完了でも24時間経過後にスクリーンショットとフォームを削除します。一時GitHubタブの終了だけ失敗した場合は、再清掃に必要なoperation ID、タブID、Issue URL、時刻だけを画像なしで保持し、次回起動時に再試行します。

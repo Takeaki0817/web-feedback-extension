@@ -17,7 +17,7 @@ import type {
   RepositoryValidationResponse,
 } from "../shared/contracts";
 import { ISSUE_KIND_LABELS } from "../shared/contracts";
-import { normalizeOriginInput, normalizeRepositoryInput } from "../shared/url-normalization";
+import { normalizeRepositoryInput, normalizeRouteInput } from "../shared/url-normalization";
 import "./styles.css";
 
 const app = document.querySelector<HTMLElement>("#app");
@@ -67,7 +67,7 @@ app.innerHTML = `
           </div>
           <button class="secondary-button add-route-button" type="button">送信先を追加</button>
         </div>
-        <p class="section-help">ページのorigin（例: https://app.example.com）と owner/repository を完全一致で対応させます。</p>
+        <p class="section-help">ページのURL（例: https://app.example.com）と owner/repository を対応させます。パスまで入れると、その配下のページだけに使います（例: https://portal.example.com/docs は /docs 以下）。複数当てはまる時は、パスが最も長い設定を使います。</p>
         <div class="route-list"></div>
       </section>
 
@@ -176,8 +176,8 @@ function createRouteRow(origin = "", repository = ""): HTMLElement {
   row.className = "route-row";
   row.innerHTML = `
     <div class="field">
-      <label for="${originId}">ページのorigin</label>
-      <input id="${originId}" class="origin-input" type="url" inputmode="url" placeholder="https://app.example.com" required />
+      <label for="${originId}">ページのURL（パスは任意）</label>
+      <input id="${originId}" class="origin-input" type="url" inputmode="url" placeholder="https://app.example.com/docs" required />
     </div>
     <div class="route-arrow" aria-hidden="true">→</div>
     <div class="field">
@@ -209,10 +209,10 @@ async function validateRoute(row: HTMLElement): Promise<void> {
 
   const originValue = originInput.value.trim();
   if (originValue.length > 0) {
-    const normalizedOrigin = normalizeOriginInput(originValue);
+    const normalizedOrigin = normalizeRouteInput(originValue);
     if (!normalizedOrigin) {
       originInput.setAttribute("aria-invalid", "true");
-      status.textContent = "ページのoriginは https://host または http://host の形式で入力してください。";
+      status.textContent = "ページのURLは https://host または https://host/path の形式で入力してください。";
       status.dataset.state = "error";
       return;
     }
@@ -288,10 +288,10 @@ function collectSettings(): ExtensionSettings {
   for (const row of routeList.querySelectorAll<HTMLElement>(".route-row")) {
     const originInput = row.querySelector<HTMLInputElement>(".origin-input")!;
     const repositoryInput = row.querySelector<HTMLInputElement>(".repository-input")!;
-    const origin = normalizeOriginInput(originInput.value);
+    const origin = normalizeRouteInput(originInput.value);
     if (!origin) {
       originInput.setAttribute("aria-invalid", "true");
-      throw new Error("ページのoriginは https://host または http://host の形式で入力してください。");
+      throw new Error("ページのURLは https://host または https://host/path の形式で入力してください。");
     }
     originInput.value = origin;
     originInput.removeAttribute("aria-invalid");

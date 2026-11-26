@@ -91,6 +91,11 @@ function createPageContext(): PageContext {
   };
 }
 
+/** 送信先の設定で使う形（origin + パス）で現在のページを表す。 */
+function currentRouteLabel(): string {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
 async function sendMessage<T>(message: ExtensionRequest): Promise<ExtensionResponse<T>> {
   return chrome.runtime.sendMessage(message) as Promise<ExtensionResponse<T>>;
 }
@@ -156,6 +161,8 @@ export class FeedbackController {
   // 送信後にキャプチャを変えると本文と乖離する。それを防ぐための凍結。
   private reportSubmitted = false;
   private configuredRepository = "";
+  // 送信先を最後に解決したページ（origin + パス）。SPA の遷移で変わったら送信前に引き直す。
+  private repositorySettingsRoute = "";
   private repositorySettingsLoading = false;
   private repositorySettingsRequestId = 0;
   private repositorySettingsErrorVisible = false;
@@ -281,6 +288,17 @@ export class FeedbackController {
     this.panelTop = 16;
     this.applyPanelPosition();
 
+    this.seedReportFields();
+
+    this.requiredElement<HTMLTextAreaElement>("#feedback-description").focus({
+      preventScroll: true,
+    });
+
+    void this.refreshRepositorySettings();
+  }
+
+  /** 種類の選択肢を既定（最初の種類）で描き直し、タイトルを初期値にする。 */
+  private seedReportFields(): void {
     const kindOptions = this.requiredElement<HTMLElement>(".kind-options");
     kindOptions.replaceChildren(
       ...ISSUE_TYPES.map((kind, index) => {
@@ -298,12 +316,6 @@ export class FeedbackController {
 
     const title = this.requiredElement<HTMLInputElement>("#feedback-title");
     title.value = generateIssueTitle("Bug", "指摘内容を入力してください");
-
-    this.requiredElement<HTMLTextAreaElement>("#feedback-description").focus({
-      preventScroll: true,
-    });
-
-    void this.refreshRepositorySettings();
   }
 
   private showCapturePlaceholder(): void {
@@ -715,7 +727,25 @@ export class FeedbackController {
 
   private async onSubmit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    const input = this.collectReportForm(event.currentTarget as HTMLFormElement);
+    const formElement = event.currentTarget as HTMLFormElement;
+    // パネルを開いた後にページ内で移動していたら、今のページの送信先を引き直す。
+    // 表示していた送信先と変わった時は送らずに止め、新しい送信先を見せてから押し直してもらう。
+    if (!this.reportSubmitted && this.repositorySettingsRoute !== currentRouteLabel()) {
+      const shownRepository = this.configuredRepository;
+      await this.refreshRepositorySettings();
+      if (
+        shownRepository &&
+        this.configuredRepository &&
+        this.configuredRepository !== shownRepository
+      ) {
+        this.showError(
+          `ページが移動したため、送信先が ${this.configuredRepository} に変わりました。確認して、もう一度作成してください。`,
+          false,
+        );
+        return;
+      }
+    }
+    const input = this.collectReportForm(formElement);
     if (!input) return;
 
     const representativeArea = this.captures.at(-1)?.area;
@@ -727,6 +757,7 @@ export class FeedbackController {
     // 送信＝サーバ側に retry record が作られうる。以降キャプチャの追加・削除を
     // 凍結する（RETRY_REPORT は画像を送らないため乖離を防ぐ）。
     this.reportSubmitted = true;
+    this.requiredElement<HTMLElement>(".result").hidden = true;
     this.setSending(true, "GitHub Issueを作成しています…");
     const response = await this.dependencies.sendMessage<ReportSuccess>({
       type: "SUBMIT_REPORT",
@@ -772,7 +803,7 @@ export class FeedbackController {
     const repository = this.configuredRepository;
     if (!repository) {
       this.showError(
-        `このページ（${window.location.origin}）の送信先リポジトリを設定してください。`,
+        `このページ（${currentRouteLabel()}）の送信先リポジトリを設定してください。`,
         false,
       );
       return null;
@@ -792,13 +823,9 @@ export class FeedbackController {
     if (response.ok) {
       this.state = "reporting";
       this.hideError();
-      this.releaseCaptureData();
-      // 送信済み: プレビュー一覧・追加導線を片付けてキャプションを更新する。
-      this.requiredElement<HTMLElement>(".preview-list").replaceChildren();
-      this.requiredElement<HTMLElement>(".preview-list").hidden = true;
-      this.requiredElement<HTMLButtonElement>(".add-capture-button").hidden = true;
-      this.requiredElement<HTMLElement>(".capture-placeholder").hidden = true;
-      this.requiredElement<HTMLElement>(".capture-caption").textContent = "送信済み";
+      // 送信済みの報告を閉じ、同じパネルで次の指摘を書けるように入力欄を空にする。
+      // 失敗時は入力を保つ（再試行のため）ので、この処理は成功時だけ行う。
+      this.prepareNextReport();
       const result = this.requiredElement<HTMLElement>(".result");
       result.hidden = false;
       result.replaceChildren(document.createTextNode("作成しました。 "));
@@ -813,8 +840,11 @@ export class FeedbackController {
         warning.textContent = response.warnings.join(" ");
         result.append(warning);
       }
-      this.requiredElement<HTMLButtonElement>(".submit-button").hidden = true;
-      this.requiredElement<HTMLElement>(".status").textContent = "GitHub Issueを作成しました。";
+      this.requiredElement<HTMLElement>(".status").textContent =
+        "GitHub Issueを作成しました。続けて次の指摘を入力できます。";
+      this.requiredElement<HTMLTextAreaElement>("#feedback-description").focus({
+        preventScroll: true,
+      });
       return;
     }
 
@@ -894,6 +924,7 @@ export class FeedbackController {
     this.repositorySettingsRequestId = requestId;
     this.repositorySettingsLoading = true;
     this.configuredRepository = "";
+    this.repositorySettingsRoute = currentRouteLabel();
     const submitButton = this.requiredElement<HTMLButtonElement>(".submit-button");
     submitButton.disabled = true;
     const repositoryElement = this.requiredElement<HTMLElement>(".repository-value");
@@ -902,7 +933,7 @@ export class FeedbackController {
 
     const settings = await this.dependencies.sendMessage<PageSettingsResponse>({
       type: "GET_PAGE_SETTINGS",
-      origin: window.location.origin,
+      url: window.location.href,
     }).catch((): FailureResponse => ({
       ok: false,
       error: {
@@ -928,7 +959,7 @@ export class FeedbackController {
     repositoryElement.textContent = "未設定";
     this.repositorySettingsErrorVisible = true;
     this.showError(
-      `このページ（${window.location.origin}）の送信先リポジトリを設定してください。`,
+      `このページ（${currentRouteLabel()}）の送信先リポジトリを設定してください。`,
       false,
     );
   }
@@ -1052,6 +1083,7 @@ export class FeedbackController {
     // 1 報告につき 1 operationId を採番する（複数キャプチャで共有）。
     this.operationId = this.dependencies.randomUUID();
     this.configuredRepository = "";
+    this.repositorySettingsRoute = "";
     this.repositorySettingsLoading = false;
     this.repositorySettingsRequestId += 1;
     this.repositorySettingsErrorVisible = false;
@@ -1077,6 +1109,39 @@ export class FeedbackController {
       submit.textContent = "GitHub Issueを作成";
     }
     this.hideError();
+  }
+
+  /**
+   * Issue 作成に成功した後、パネルを開いたまま次の報告へ移る。
+   * キャプチャと入力欄を空にし、新しい operationId を採番する。送信先の解決結果と
+   * パネルの位置は保つ（resetReport と違い、送信先を引き直さない）。
+   */
+  private prepareNextReport(): void {
+    this.releaseCaptureData();
+    this.reportSubmitted = false;
+    this.currentArea = null;
+    this.operationId = this.dependencies.randomUUID();
+    this.titleWasEdited = false;
+    this.issueCreated = false;
+    // 再試行で作成済みIssueのロックが掛かっていた場合も、次の報告では入力できるようにする。
+    this.shadow
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
+        "input, textarea, button",
+      )
+      .forEach((control) => {
+        control.disabled = false;
+      });
+    this.requiredElement<HTMLTextAreaElement>("#feedback-description").value = "";
+    this.requiredElement<HTMLTextAreaElement>("#feedback-notes").value = "";
+    this.seedReportFields();
+    this.shadow.querySelectorAll("[aria-invalid]").forEach((element) =>
+      element.removeAttribute("aria-invalid"),
+    );
+    this.renderCaptureList();
+    const submit = this.requiredElement<HTMLButtonElement>(".submit-button");
+    submit.hidden = false;
+    submit.textContent = "GitHub Issueを作成";
+    submit.disabled = this.repositorySettingsLoading || !this.configuredRepository;
   }
 
   private applyIssueCreatedLock(): void {
